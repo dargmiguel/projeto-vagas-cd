@@ -1,5 +1,4 @@
 import os
-import sys
 import logging
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -74,10 +73,10 @@ def get_engine():
         pool_size=5,
     )
 
-def load_dim_vagas() -> pl.DataFrame:
+def load_dim_vagas() -> pl.DataFrame | None:
     if not DELTA_PATH.exists():
-        logger.error(f"Caminho do Delta Lake nao encontrado: {DELTA_PATH}")
-        sys.exit(1)
+        logger.warning("Caminho do Delta Lake nao encontrado: %s", DELTA_PATH)
+        return None
 
     logger.info(f"Carregando dados de {DELTA_PATH}")
     return pl.read_delta(str(DELTA_PATH))
@@ -216,6 +215,12 @@ def main():
     add_missing_columns(engine)
 
     df = load_dim_vagas()
+    if df is None:
+        logger.warning("Sem dados Gold; executando apenas a limpeza do Neon.")
+        expire_inactive_jobs(engine)
+        logger.info("SYNC TO NEON - Concluido sem UPSERT")
+        return
+
     logger.info(f"Total de registros carregados: {df.height}")
 
     df = prepare_dataframe(df)
