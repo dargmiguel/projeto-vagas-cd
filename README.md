@@ -70,7 +70,7 @@ graph TD
 
 ### Detalhamento das Camadas do Pipeline
 
-* **🥉 Bronze (Ingestão):** A Gupy é a única fonte ativa. Ela usa os termos de busca configurados em `silver_config.yaml` e faz uma consulta de primeira página por termo, limitada a 12 resultados.
+* **🥉 Bronze (Ingestão):** A Gupy é a única fonte ativa. Ela coleta todas as vagas publicadas, paginando a API em blocos de 100, sem filtrar por título ou termo. A classificação de área, senioridade e skills acontece depois, na camada Silver.
 * **🥈 Silver (Deduplicação & Enriquecimento):** Processamento em lote de alto desempenho usando **Polars**. Removemos tags HTML das descrições e normalizamos o texto. O pipeline aplica regras de negócio para:
   * **Classificação de Áreas:** Mapeia a vaga entre 10 áreas de tecnologia (dados, backend, frontend, mobile, devops, fullstack, produto, design, qa, seguranca) com um sistema de pontuação por termos (Peso 3 para o título da vaga, Peso 1 para a descrição). Caso a vaga não possua termos específicos ou habilidades técnicas correspondentes, é classificada como "geral".
   * **Extração de Habilidades:** Regex estruturados mapeiam palavras-chave de hard e soft skills com limites de palavra (`\b`) para evitar marcações incorretas (como capturar "R" a partir de termos no meio de palavras).

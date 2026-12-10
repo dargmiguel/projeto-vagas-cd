@@ -99,46 +99,24 @@ def test_validar_badges():
     assert res_no["badges"] == []
 
 
-def test_gupy_searches_all_terms_and_deduplicates_results(tmp_path, monkeypatch):
+def _collect(tmp_path, monkeypatch, config, pages, checkpoint):
     import polars as pl
     import src.bronze.gupy_scraper as scraper
 
-    terms = ["analista de dados", "engenheiro de dados"]
-    collection = {
-        "gupy": {"search_terms": terms, "results_per_search": 12},
-    }
-    monkeypatch.setattr(scraper, "load_collection_config", lambda: collection)
     monkeypatch.setattr(scraper, "BASE_DIR", tmp_path)
-    config = scraper.Config(
-        api_url="https://portal.gupy.io/api/job-search/jobs",
-        sleep_error=0,
-        timeout=1,
-    )
     monkeypatch.setattr(
         scraper.Config,
         "from_env",
         classmethod(lambda cls: config),
     )
 
-    def job(identifier, name):
-        return {
-            "id": identifier,
-            "name": name,
-            "publishedDate": "2026-10-09T10:00:00Z",
-            "jobUrl": f"https://portal.gupy.io/job/{identifier}",
-        }
-
-    results = {
-        terms[0]: [job("shared", "Analista"), job("data", "Analista de Dados")],
-        terms[1]: [job("shared", "Analista"), job("engenharia", "Engenheiro de Dados")],
-    }
-    requested_terms = []
+    requested_offsets = []
     requested_limits = []
 
-    def extract(session, api_url, search_term, limit, timeout):
-        requested_terms.append(search_term)
+    def extract(session, api_url, offset, limit, timeout):
+        requested_offsets.append(offset)
         requested_limits.append(limit)
-        return results[search_term]
+        return pages.get(offset)
 
     monkeypatch.setattr(scraper, "extrair_vagas", extract)
 
@@ -147,44 +125,69 @@ def test_gupy_searches_all_terms_and_deduplicates_results(tmp_path, monkeypatch)
             pass
 
         def carregar_checkpoint(self):
-            return None
+            return checkpoint
 
         def salvar_checkpoint(self, **kwargs):
             pass
 
     monkeypatch.setattr(scraper, "CheckpointManager", Checkpoint)
-    scraper.coletar_vagas_bronze(modo="full")
-
+    scraper.coletar_vagas_bronze(modo="auto")
     ids = pl.read_delta(str(tmp_path / "bronze_delta" / "gupy"))["id"].to_list()
-    assert requested_terms == terms
-    assert requested_limits == [12, 12]
-    assert set(ids) == {"shared", "data", "engenharia"}
-    assert len(ids) == 3
+    return requested_offsets, requested_limits, ids
 
-def test_gupy_refuses_unfiltered_collection_without_search_terms(monkeypatch):
+
+def _job(identifier, published="2026-10-09T10:00:00Z"):
+    return {
+        "id": identifier,
+        "name": identifier,
+        "publishedDate": published,
+        "jobUrl": f"https://portal.gupy.io/job/{identifier}",
+    }
+
+
+def test_gupy_collects_all_pages_and_deduplicates_results(tmp_path, monkeypatch):
+    import src.bronze.gupy_scraper as scraper
+
+    config = scraper.Config(api_url="https://portal.gupy.io/api/job-search/jobs", sleep_ok=0, sleep_error=0, timeout=1)
+    pages = {
+        0: [_job("a"), _job("shared")],
+        100: [_job("shared"), _job("b")],
+        200: [],
+    }
+
+    offsets, limits, ids = _collect(tmp_path, monkeypatch, config, pages, checkpoint=None)
+
+    assert offsets == [0, 100, 200]
+    assert limits == [100, 100, 100]
+    assert sorted(ids) == ["a", "b", "shared"]
+
+
+def test_gupy_incremental_stops_after_consecutive_old_jobs(tmp_path, monkeypatch):
     import src.bronze.gupy_scraper as scraper
 
     config = scraper.Config(
         api_url="https://portal.gupy.io/api/job-search/jobs",
+        sleep_ok=0,
+        sleep_error=0,
         timeout=1,
+        max_old_consecutive=3,
     )
-    monkeypatch.setattr(
-        scraper.Config,
-        "from_env",
-        classmethod(lambda cls: config),
-    )
-    monkeypatch.setattr(
-        scraper,
-        "load_collection_config",
-        lambda: {"gupy": {"search_terms": []}},
-    )
-    requested = []
-    monkeypatch.setattr(
-        scraper,
-        "extrair_vagas",
-        lambda *args, **kwargs: requested.append(args),
+    pages = {
+        0: [
+            _job("new", "2026-10-10T10:00:00Z"),
+            _job("old-1", "2026-10-09T09:00:00Z"),
+            _job("old-2", "2026-10-09T09:00:00Z"),
+            _job("old-3", "2026-10-09T09:00:00Z"),
+        ],
+    }
+
+    offsets, _, ids = _collect(
+        tmp_path,
+        monkeypatch,
+        config,
+        pages,
+        checkpoint={"ultima_data_publicacao": "2026-10-09T10:00:00Z"},
     )
 
-    scraper.coletar_vagas_bronze(modo="full")
-
-    assert requested == []
+    assert offsets == [0]
+    assert ids == ["new"]

@@ -13,7 +13,6 @@ import polars as pl
 from pydantic import BaseModel, Field, ValidationError, field_validator
 import requests
 
-from src.bronze.collection_config import load_collection_config
 from src.bronze.job_schema import BRONZE_SCHEMA
 from src.utils.checkpoint_manager import CheckpointManager
 
@@ -82,8 +81,13 @@ class GupyJobPayload(BaseModel):
 @dataclass(frozen=True)
 class Config:
     api_url: str
+    limit: int = 100
+    sleep_ok: float = 1
     sleep_error: float = 10
     timeout: int = 30
+    max_pages: int = 99
+    max_offset: int = 9900
+    max_old_consecutive: int = 10
 
     @classmethod
     def from_env(cls):
@@ -99,21 +103,21 @@ class Config:
 def extrair_vagas(
     session: requests.Session,
     api_url: str,
-    search_term: str,
+    offset: int,
     limit: int,
     timeout: int,
 ) -> Optional[List[dict]]:
-    """Fetch one bounded Gupy search page for a job-name term."""
+    """Fetch one unfiltered page of all Gupy jobs."""
     try:
         resp = session.get(
             api_url,
-            params={"jobName": search_term, "limit": limit, "offset": 0},
+            params={"limit": limit, "offset": offset},
             timeout=timeout,
         )
         resp.raise_for_status()
         return resp.json().get("data", [])
     except Exception as e:
-        logger.error("Gupy search failed for %r: %s", search_term, e)
+        logger.error("Gupy request failed at offset %s: %s", offset, e)
         return None
 
 def validar_e_enriquecer(job: dict, modo: str, offset: int) -> Optional[dict]:
@@ -194,22 +198,8 @@ def decidir_modo(modo: str, checkpoint: dict | None) -> tuple[str, str | None]:
     return "incremental", ultima_data
 
 def coletar_vagas_bronze(modo: str = "auto"):
-    """Collect a bounded page per configured job term and save Bronze records."""
+    """Collect every Gupy job page and save Bronze records for later classification."""
     config = Config.from_env()
-    collection = load_collection_config()
-    search_terms = list(
-        dict.fromkeys(
-            term.strip()
-            for term in collection.get("gupy", {}).get("search_terms", [])
-            if isinstance(term, str) and term.strip()
-        )
-    )
-    if not search_terms:
-        logger.warning("No Gupy search terms configured; refusing an unfiltered search.")
-        return
-
-    gupy_config = collection.get("gupy", {})
-    limit = max(1, min(int(gupy_config.get("results_per_search", 12)), 100))
     ckpt_mgr = CheckpointManager(source="gupy_bronze")
     checkpoint = ckpt_mgr.carregar_checkpoint()
     modo_exec, ultima_data_known = decidir_modo(modo, checkpoint)
@@ -219,22 +209,20 @@ def coletar_vagas_bronze(modo: str = "auto"):
     vagas_buffer = []
     seen_ids: set[str] = set()
     data_recente = None
-    logger.info(
-        "Iniciando coleta Gupy (%s): %s termos, até %s resultados por termo.",
-        modo_exec,
-        len(search_terms),
-        limit,
-    )
+    offset = 0
+    paginas = 0
+    antigas_consec = 0
+    logger.info("Iniciando coleta Gupy (%s) de todas as vagas.", modo_exec)
 
     try:
-        for search_term in search_terms:
+        while paginas < config.max_pages and offset <= config.max_offset:
             jobs = None
             for attempt in range(6):
                 jobs = extrair_vagas(
                     session,
                     config.api_url,
-                    search_term,
-                    limit,
+                    offset,
+                    config.limit,
                     config.timeout,
                 )
                 if jobs is not None:
@@ -243,12 +231,17 @@ def coletar_vagas_bronze(modo: str = "auto"):
                     time.sleep(config.sleep_error)
 
             if jobs is None:
-                logger.warning("Skipping Gupy term after request errors: %r", search_term)
-                continue
+                logger.warning("Encerrando coleta no offset %s após erros de requisição.", offset)
+                break
 
-            new_count = 0
+            if not jobs:
+                logger.info("API não retornou mais vagas no offset %s.", offset)
+                break
+
+            stop_signal = False
+            novas_pagina = 0
             for job in jobs:
-                job_processed = validar_e_enriquecer(job, modo_exec, offset=0)
+                job_processed = validar_e_enriquecer(job, modo_exec, offset)
                 if not job_processed:
                     continue
 
@@ -262,17 +255,34 @@ def coletar_vagas_bronze(modo: str = "auto"):
                     data_recente = pub_date
 
                 if is_incremental and ultima_data_known and pub_date <= ultima_data_known:
+                    antigas_consec += 1
+                    if antigas_consec >= config.max_old_consecutive:
+                        stop_signal = True
+                        break
                     continue
 
+                antigas_consec = 0
                 vagas_buffer.append(job_processed)
-                new_count += 1
+                novas_pagina += 1
 
             logger.info(
-                "Gupy term %r: %s returned, %s new.",
-                search_term,
+                "Gupy offset %s: %s retornadas, %s novas.",
+                offset,
                 len(jobs),
-                new_count,
+                novas_pagina,
             )
+
+            paginas += 1
+            offset += config.limit
+
+            if stop_signal:
+                logger.info(
+                    "Limite incremental atingido: %s vagas antigas consecutivas.",
+                    config.max_old_consecutive,
+                )
+                break
+
+            time.sleep(config.sleep_ok)
     except KeyboardInterrupt:
         logger.warning("Gupy collection interrupted; saving collected jobs.")
     finally:

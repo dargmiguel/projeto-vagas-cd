@@ -6,18 +6,6 @@ sources:
     bronze_path: "data/bronze_delta/gupy"
     enabled: true
 
-collection:
-  gupy:
-    search_terms:
-      - "analista de dados"
-      - "engenheiro de dados"
-      - "desenvolvedor backend"
-      - "desenvolvedor frontend"
-      - "desenvolvedor full stack"
-      - "devops"
-      - "product manager"
-    results_per_search: 12
-
 settings:
   silver_output_path: "data/silver_delta"
   compression: "zstd"
