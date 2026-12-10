@@ -54,9 +54,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: data/checkpoints
-          key: gupy-checkpoint-latest
+          key: gupy-checkpoint-${{ github.run_id }}
           restore-keys: |
-            gupy-checkpoint-latest
+            gupy-checkpoint-
 
       - name: Run Medallion Pipeline
         id: pipeline
@@ -83,7 +83,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: data/checkpoints
-          key: gupy-checkpoint-latest
+          key: gupy-checkpoint-${{ github.run_id }}
 
       - name: Upload logs
         if: always()
