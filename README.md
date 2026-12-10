@@ -85,7 +85,7 @@ Para alimentar consultas downstream instantâneas de motores de IA ou serviços 
 * **Idempotência via Bulk Upsert:** Transição de dados estruturada em blocos de 1.000 linhas via dialeto PostgreSQL `ON CONFLICT DO UPDATE` do SQLAlchemy.
 * **Busca Textual Acelerada (FTS):** Criação de uma coluna gerada indexada do tipo `tsvector` (`ts_vector`) que combina o título da vaga (Peso A) e o texto da descrição (Peso B). O suporte de um índice **GIN** viabiliza consultas textuais em milissegundos sem custos de ferramentas de busca adicionais.
 
-* **Retenção ativa:** cada vaga expira na data de encerramento da fonte, se anterior; caso contrário, no máximo sete dias após a publicação ou a primeira coleta. Além disso, a sincronização diária do GitHub Actions remove do Neon toda vaga publicada há mais de 10 dias, mesmo que a fonte informe uma data de encerramento futura, mantendo a busca e o índice GIN focados no conjunto ativo.
+* **Retenção ativa:** cada vaga expira na data de encerramento da fonte, se anterior; caso contrário, no máximo sete dias após a publicação ou a primeira coleta. Além disso, a sincronização diária do GitHub Actions remove do Neon toda vaga publicada há mais de 10 dias ou de fonte diferente da Gupy, mesmo que a fonte informe uma data de encerramento futura. Após remoções, a rotina executa `VACUUM FULL vagas` para devolver o espaço ao disco, mantendo a busca e o índice GIN focados no conjunto ativo.
 
 ---
 

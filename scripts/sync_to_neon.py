@@ -117,7 +117,6 @@ def sync_data(engine, df: pl.DataFrame) -> None:
     total_rows = df.height
     if total_rows == 0:
         logger.info("Nenhuma vaga para sincronizar!")
-        expire_inactive_jobs(engine)
         return
 
     logger.info(f"Iniciando UPSERT de {total_rows} vagas em chunks de {CHUNK_SIZE}")
@@ -135,8 +134,6 @@ def sync_data(engine, df: pl.DataFrame) -> None:
             logger.info(f"  Chunk {i // CHUNK_SIZE + 1}: {total_synced}/{total_rows} processadas")
 
     logger.info(f"UPSERT concluido: {total_synced} vagas sincronizadas.")
-
-    expire_inactive_jobs(engine)
 
 
 def expire_inactive_jobs(engine, retention_days: int = RETENTION_DAYS) -> int:
@@ -160,6 +157,22 @@ def expire_inactive_jobs(engine, retention_days: int = RETENTION_DAYS) -> int:
         result.rowcount,
     )
     return result.rowcount
+
+
+def vacuum_vagas(engine) -> None:
+    """Reclaim disk space after deletions. VACUUM cannot run inside a transaction."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        connection.execute(text("VACUUM FULL vagas"))
+    logger.info("VACUUM FULL concluido em vagas.")
+
+
+def purge_stale_jobs(engine, retention_days: int = RETENTION_DAYS) -> int:
+    removed = expire_inactive_jobs(engine, retention_days)
+    if removed:
+        vacuum_vagas(engine)
+    return removed
 
 def create_search_index(engine) -> None:
     index_sql = text("""
@@ -217,7 +230,7 @@ def main():
     df = load_dim_vagas()
     if df is None:
         logger.warning("Sem dados Gold; executando apenas a limpeza do Neon.")
-        expire_inactive_jobs(engine)
+        purge_stale_jobs(engine)
         logger.info("SYNC TO NEON - Concluido sem UPSERT")
         return
 
@@ -226,6 +239,7 @@ def main():
     df = prepare_dataframe(df)
 
     sync_data(engine, df)
+    purge_stale_jobs(engine)
     create_search_index(engine)
 
     logger.info("=" * 60)

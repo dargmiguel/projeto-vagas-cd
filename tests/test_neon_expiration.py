@@ -2,7 +2,7 @@ from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import create_engine, text
 
-from scripts.sync_to_neon import RETENTION_DAYS, expire_inactive_jobs
+from scripts.sync_to_neon import RETENTION_DAYS, purge_stale_jobs, vacuum_vagas
 
 
 def _published_days_ago(days: int) -> datetime:
@@ -72,7 +72,8 @@ def test_expired_or_old_jobs_are_deleted_but_recent_jobs_remain():
             ],
         )
 
-    assert expire_inactive_jobs(engine) == 3
+    assert purge_stale_jobs(engine) == 3
+    vacuum_vagas(engine)
 
     with engine.connect() as connection:
         remaining = connection.execute(

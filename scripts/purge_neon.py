@@ -6,14 +6,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.sync_to_neon import expire_inactive_jobs, get_engine
+from scripts.sync_to_neon import get_engine, purge_stale_jobs
 
 logger = logging.getLogger(__name__)
 
 
 def main() -> int:
     engine = get_engine()
-    removed = expire_inactive_jobs(engine)
+    removed = purge_stale_jobs(engine)
     logger.info("Purge concluído: %s vaga(s) removida(s) do Neon.", removed)
     return removed
 
