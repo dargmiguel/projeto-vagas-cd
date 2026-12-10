@@ -2,7 +2,7 @@ name: Medallion Pipeline (Serverless)
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "0 11 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -34,7 +34,6 @@ jobs:
       DATA_PATH: "data"
       GUPY_API: ${{ secrets.GUPY_API }}
       NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
-      INTERVAL_PIPELINE: "1800"
 
     steps:
       - name: Checkout repository

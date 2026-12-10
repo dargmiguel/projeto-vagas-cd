@@ -5,6 +5,7 @@ from src.gold.processors.gold_aggregators import criar_dim_vagas, criar_agg_skil
 def mock_silver_lazyframe():
     df = pl.DataFrame({
         "vaga_id": ["1", "2", "3", "1"],  # "1" duplicado
+        "fonte": ["gupy", "gupy", "gupy", "gupy"],
         "titulo": ["Engenheiro de Dados", "Cientista de Dados", "Desenvolvedor Backend", "Engenheiro de Dados"],
         "descricao_limpa": ["Desc 1", "Desc 2", "Desc 3", "Desc 1"],
         "empresa": ["Empresa A", "Empresa A", "Empresa B", "Empresa A"],
@@ -32,7 +33,7 @@ def test_criar_dim_vagas():
 
     # 2. Verifica schema base selecionado
     assert "vaga_id" in df_dim.columns
-    assert "skills_tech" not in df_dim.columns  # skills não devem ir pra dimensão
+    assert "skills_tech" in df_dim.columns  # skills devem ir para a dimensão de sincronização
 
 def test_criar_agg_skills_monitor():
     lf = mock_silver_lazyframe()

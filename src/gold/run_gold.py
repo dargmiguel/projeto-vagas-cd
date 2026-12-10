@@ -22,11 +22,22 @@ def main():
     config = carregar_config()
     settings = config['settings']
 
-    logger.info(f"Lendo Silver Delta Table: {settings['silver_path']}")
+    silver_paths = settings.get("silver_paths", [])
+    existing_paths = [path for path in silver_paths if Path(path).exists()]
+    missing_paths = set(silver_paths) - set(existing_paths)
+    for missing_path in sorted(missing_paths):
+        logger.info("Silver source not present yet; skipping: %s", missing_path)
+    if not existing_paths:
+        logger.error("No Silver Delta source exists; Gold cannot run.")
+        return
+
     try:
-        lf_silver = pl.scan_delta(settings['silver_path'])
+        lf_silver = pl.concat(
+            [pl.scan_delta(path) for path in existing_paths],
+            how="diagonal_relaxed",
+        )
     except Exception as e:
-        logger.error(f"Erro ao ler Silver. Verifique se o caminho existe. {e}")
+        logger.error("Erro ao ler Silver. Verifique os caminhos configurados. %s", e)
         return
 
     output_path = Path(settings['gold_output_path'])

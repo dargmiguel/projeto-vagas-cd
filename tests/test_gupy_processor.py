@@ -1,6 +1,6 @@
 import polars as pl
 from datetime import datetime
-from src.silver.processors.gupy_processor import _build_regex, processar_vagas
+from src.silver.processors.job_processor import _build_regex, processar_vagas
 
 def _config_minimo():
     return {
@@ -52,6 +52,7 @@ def test_processar_vagas():
             "disabilities": [False],
             "isRemoteWork": [True],
             "workplaceType": ["remote"],
+            "_source": ["gupy"],
             "_horario_ingestao": [datetime(2025, 1, 1, 12, 0, 0)],
             "_partition_date": [datetime(2025, 1, 1).date()],
         }
@@ -69,7 +70,7 @@ def test_processar_vagas():
     # skills_soft deve pegar "trabalho em equipe"
     assert "trabalho em equipe" in row["skills_soft"]
 
-    # nível: 2 para junior (de acordo com as lógicas no gupy_processor)
+    # nível: 2 para junior (de acordo com a lógica do job_processor)
     assert row["nivel"] == 2
 
     # areas principais: dados
@@ -81,3 +82,26 @@ def test_processar_vagas():
     # modalidade e localizacao
     assert row["modalidade"] == "remoto"
     assert row["localizacao"] == "São Paulo, SP"
+    assert row["fonte"] == "gupy"
+    assert row["data_expiracao"].isoformat() == "2025-01-08"
+
+    source_closed_early = processar_vagas(
+        df_bronze.with_columns(pl.lit("2025-01-03").alias("applicationDeadline")),
+        config,
+    )
+    assert source_closed_early.row(0, named=True)["data_expiracao"].isoformat() == "2025-01-03"
+    iso_deadline = processar_vagas(
+        df_bronze.with_columns([
+            pl.lit("2026-10-09T22:17:48.062Z").alias("publishedDate"),
+            pl.lit("2026-12-06T00:00:00.000Z").alias("applicationDeadline"),
+        ]),
+        config,
+    )
+    assert iso_deadline.row(0, named=True)["data_expiracao"].isoformat() == "2026-10-16"
+
+    no_publication_date = df_bronze.with_columns([
+        pl.lit(None, dtype=pl.String).alias("publishedDate"),
+        pl.lit(None, dtype=pl.String).alias("applicationDeadline"),
+    ])
+    first_collection_expiry = processar_vagas(no_publication_date, config)
+    assert first_collection_expiry.row(0, named=True)["data_expiracao"].isoformat() == "2025-01-08"

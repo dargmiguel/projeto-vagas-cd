@@ -1,5 +1,6 @@
 settings:
-  silver_path: "data/silver_delta/gupy"
+  silver_paths:
+    - "data/silver_delta/gupy"
   gold_output_path: "data/gold_delta"
 
   # Definição das tabelas que serão geradas na Gold

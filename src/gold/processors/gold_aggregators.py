@@ -12,7 +12,7 @@ def criar_dim_vagas(lf: pl.LazyFrame) -> pl.DataFrame:
     """
     return (
         lf
-        .select(["vaga_id", "titulo","descricao_limpa", "empresa", "localizacao", "modalidade",
+        .select(["vaga_id", "fonte", "titulo","descricao_limpa", "empresa", "localizacao", "modalidade",
             "nivel" ,"area_principal", "is_tech","data_expiracao",
             "data_publicacao", "ano_publicacao", "mes_publicacao",
             "url", "skills_tech", "skills_soft"])
